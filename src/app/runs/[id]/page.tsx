@@ -34,18 +34,36 @@ type Summary = {
 
 const TERMINAL = new Set(["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED"]);
 
+const STATUS_ORDER = [
+  "AWAITING_REPLY",
+  "AWAITING_CLARIFICATION",
+  "CONFIRMED",
+  "DECLINED",
+  "NO_RESPONSE",
+  "ESCALATED",
+] as const;
+
+const STATUS_LABEL: Record<string, string> = {
+  AWAITING_REPLY: "Awaiting reply",
+  AWAITING_CLARIFICATION: "Awaiting clarification",
+  CONFIRMED: "Confirmed",
+  DECLINED: "Declined",
+  NO_RESPONSE: "No response",
+  ESCALATED: "Escalated",
+};
+
 function statusColor(status: string) {
   switch (status) {
     case "CONFIRMED":
-      return "bg-green-100 text-green-800";
+      return "bg-brand-tint text-brand-dark";
     case "DECLINED":
       return "bg-neutral-200 text-neutral-700";
     case "NO_RESPONSE":
       return "bg-yellow-100 text-yellow-800";
     case "ESCALATED":
-      return "bg-orange-100 text-orange-800";
+      return "bg-accent-tint text-accent";
     default:
-      return "bg-blue-100 text-blue-800";
+      return "bg-blue-50 text-blue-700";
   }
 }
 
@@ -99,10 +117,20 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   }
 
   if (error) {
-    return <main className="p-8 text-red-700">{error}</main>;
+    return (
+      <main className="min-h-screen flex items-center justify-center px-6">
+        <div className="max-w-md border border-red-200 bg-red-50 text-red-800 rounded-xl p-6 text-sm">
+          {error}
+        </div>
+      </main>
+    );
   }
   if (!data) {
-    return <main className="p-8">Loading...</main>;
+    return (
+      <main className="min-h-screen flex items-center justify-center">
+        <span className="h-6 w-6 rounded-full border-2 border-brand/30 border-t-brand animate-spin" />
+      </main>
+    );
   }
 
   const summaryEmails = data.emails.filter(
@@ -110,16 +138,60 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   );
   const escalationEmails = data.emails.filter((e) => e.subject.startsWith("ESCALATION"));
 
+  const statusCounts = STATUS_ORDER.reduce<Record<string, number>>((acc, s) => {
+    acc[s] = data.invites.filter((i) => i.status === s).length;
+    return acc;
+  }, {});
+  const resolvedCount = data.invites.filter((i) => TERMINAL.has(i.status)).length;
+  const confirmedFeeTotal = data.invites.reduce((sum, i) => sum + (i.confirmedFee ?? 0), 0);
+
   return (
-    <main className="min-h-screen max-w-4xl mx-auto p-8 font-sans">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-xl font-semibold">
-          Campaign {data.campaign.id} <span className="text-sm text-neutral-500">({data.campaign.fileName})</span>
-        </h1>
-        <button onClick={refresh} className="text-sm border rounded px-3 py-1">
+    <main className="min-h-screen max-w-4xl mx-auto px-6 py-10 font-sans">
+      <div className="flex items-center gap-2 mb-6">
+        <div className="h-7 w-7 rounded-full bg-brand flex items-center justify-center text-white text-xs font-semibold">
+          G
+        </div>
+        <span className="text-xs font-medium tracking-wide text-brand-dark uppercase">
+          Glowleaf Skincare
+        </span>
+      </div>
+
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-xl font-semibold">
+            {data.campaign.fileName ?? data.campaign.id}
+          </h1>
+          <p className="text-sm text-neutral-500 font-mono mt-0.5">{data.campaign.id}</p>
+        </div>
+        <button
+          onClick={refresh}
+          className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors"
+        >
           Refresh
         </button>
       </div>
+
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
+        <StatCard label="Invites" value={data.invites.length} />
+        <StatCard label="Resolved" value={`${resolvedCount}/${data.invites.length}`} />
+        <StatCard label="Confirmed fees" value={`₹${confirmedFeeTotal.toLocaleString("en-IN")}`} />
+        <StatCard
+          label="Campaign status"
+          value={data.campaign.status === "completed" ? "Completed" : "In progress"}
+          highlight={data.campaign.status === "completed"}
+        />
+      </section>
+
+      <section className="flex flex-wrap gap-2 mb-8">
+        {STATUS_ORDER.filter((s) => statusCounts[s] > 0).map((s) => (
+          <span
+            key={s}
+            className={`text-xs font-medium px-2.5 py-1 rounded-full ${statusColor(s)}`}
+          >
+            {STATUS_LABEL[s]} · {statusCounts[s]}
+          </span>
+        ))}
+      </section>
 
       <section className="mb-8">
         <h2 className="font-medium mb-2">Invitations ({data.invites.length})</h2>
@@ -128,25 +200,30 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
             const thread = data.emails.filter((e) => e.inviteId === inv.inviteId);
             const resolved = TERMINAL.has(inv.status);
             return (
-              <div key={inv.inviteId} className="border rounded p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="font-mono text-sm">{inv.inviteId}</span>
-                  <span className={`text-xs px-2 py-0.5 rounded ${statusColor(inv.status)}`}>
-                    {inv.status}
+              <div
+                key={inv.inviteId}
+                className="bg-surface border border-border rounded-xl p-4 shadow-sm"
+              >
+                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                  <span className="font-mono text-sm text-neutral-500">{inv.inviteId}</span>
+                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${statusColor(inv.status)}`}>
+                    {STATUS_LABEL[inv.status] ?? inv.status}
                   </span>
                   {inv.confirmedFee !== null && (
-                    <span className="text-xs text-neutral-600">fee: {inv.confirmedFee}</span>
+                    <span className="text-xs text-neutral-600 font-medium">
+                      ₹{inv.confirmedFee.toLocaleString("en-IN")}
+                    </span>
                   )}
-                  <span className="text-xs text-neutral-400">{inv.campaignName}</span>
+                  <span className="text-xs text-neutral-400 ml-auto">{inv.campaignName}</span>
                 </div>
 
-                <details className="mb-2">
-                  <summary className="text-sm cursor-pointer text-neutral-600">
+                <details className="mb-2 group">
+                  <summary className="text-sm cursor-pointer text-neutral-500 hover:text-brand-dark transition-colors">
                     Email thread ({thread.length})
                   </summary>
                   <div className="mt-2 flex flex-col gap-2">
                     {thread.map((e) => (
-                      <div key={e.id} className="text-xs border rounded p-2 bg-neutral-50">
+                      <div key={e.id} className="text-xs border border-border rounded-lg p-2 bg-background">
                         <div className="font-medium">{e.subject}</div>
                         <div className="text-neutral-500">
                           {e.role} → {e.toAddress}
@@ -160,7 +237,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                 {!resolved && (
                   <div className="flex flex-col gap-2 mt-2">
                     <textarea
-                      className="border rounded p-2 text-sm"
+                      className="border border-border rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
                       rows={2}
                       placeholder="Type the creator's reply here (e.g. 'sure, 12000 works for me')"
                       value={replyDrafts[inv.inviteId] ?? ""}
@@ -168,25 +245,25 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                         setReplyDrafts((d) => ({ ...d, [inv.inviteId]: e.target.value }))
                       }
                     />
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap">
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => sendReply(inv.inviteId)}
-                        className="text-sm bg-black text-white rounded px-3 py-1 disabled:opacity-50"
+                        className="text-sm bg-brand hover:bg-brand-dark transition-colors text-white rounded-lg px-3 py-1.5 disabled:opacity-50"
                       >
                         Send reply
                       </button>
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => doSimulate(inv.inviteId)}
-                        className="text-sm border rounded px-3 py-1 disabled:opacity-50"
+                        className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
                       >
                         Simulate creator (AI)
                       </button>
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => doTick(inv.inviteId)}
-                        className="text-sm border rounded px-3 py-1 disabled:opacity-50"
+                        className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
                       >
                         No reply / advance time
                       </button>
@@ -201,10 +278,10 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
       {escalationEmails.length > 0 && (
         <section className="mb-8">
-          <h2 className="font-medium mb-2 text-orange-700">Escalations to manager</h2>
+          <h2 className="font-medium mb-2 text-accent">Escalations to manager</h2>
           <div className="flex flex-col gap-2">
             {escalationEmails.map((e) => (
-              <div key={e.id} className="text-sm border border-orange-200 bg-orange-50 rounded p-3">
+              <div key={e.id} className="text-sm border border-accent/30 bg-accent-tint rounded-lg p-3">
                 <div className="font-medium">{e.subject}</div>
                 <div className="whitespace-pre-wrap mt-1">{e.body}</div>
               </div>
@@ -223,7 +300,10 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         ) : (
           <div className="flex flex-col gap-2">
             {summaryEmails.map((e) => (
-              <pre key={e.id} className="text-sm border rounded p-3 bg-neutral-50 whitespace-pre-wrap">
+              <pre
+                key={e.id}
+                className="text-sm border border-border rounded-lg p-3 bg-brand-tint/50 whitespace-pre-wrap"
+              >
                 To: {e.toAddress}
                 {"\n"}Subject: {e.subject}
                 {"\n\n"}
@@ -234,5 +314,26 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         )}
       </section>
     </main>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  highlight,
+}: {
+  label: string;
+  value: string | number;
+  highlight?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-xl border border-border p-3 ${
+        highlight ? "bg-brand-tint" : "bg-surface"
+      }`}
+    >
+      <div className="text-xs text-neutral-500 mb-1">{label}</div>
+      <div className={`text-lg font-semibold ${highlight ? "text-brand-dark" : ""}`}>{value}</div>
+    </div>
   );
 }
