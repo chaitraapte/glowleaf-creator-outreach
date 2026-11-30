@@ -43,14 +43,14 @@ engine, so the hard business logic is never itself non-deterministic.
 
 - Next.js (App Router) + TypeScript, deployed on Vercel
 - Postgres (Neon) via Drizzle ORM
-- Gemini (via OpenRouter) for reply classification + the demo auto-pilot
+- Gemini (Google AI Studio) for reply classification + the demo auto-pilot
 - Vitest for unit tests
 
 ## Local development
 
 ```bash
 npm install
-cp .env.example .env.local   # fill in DATABASE_URL and OPENROUTER_API_KEY
+cp .env.example .env.local   # fill in DATABASE_URL and GOOGLE_API_KEY
 npm run db:push              # push the schema to your Postgres database
 npm run dev
 npm test                     # run the unit test suite
@@ -61,7 +61,7 @@ npm test                     # run the unit test suite
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (Neon) |
-| `OPENROUTER_API_KEY` | OpenRouter key, used to call Gemini for reply classification + demo auto-pilot |
+| `GOOGLE_API_KEY` | Google AI Studio key, used to call Gemini for reply classification + demo auto-pilot |
 | `CRON_SECRET` | Shared secret checked on `/api/cron/tick` |
 | `REMINDER_AFTER_MS` | How long an invite can sit silent before one reminder is sent (default 2 min) |
 | `NO_RESPONSE_AFTER_MS` | How long after the reminder before it's marked `NO_RESPONSE` (default 5 min) |

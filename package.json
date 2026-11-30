@@ -12,7 +12,7 @@
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
-    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@ai-sdk/google": "^4.0.129",
     "@vercel/postgres": "^0.10.0",
     "ai": "^7.0.185",
     "drizzle-orm": "^0.45.4",

@@ -1,8 +1,7 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 
-const openrouter = createOpenRouter({
-  apiKey: process.env.OPENROUTER_API_KEY,
+const google = createGoogleGenerativeAI({
+  apiKey: process.env.GOOGLE_API_KEY,
 });
 
-// Gemini, accessed via OpenRouter's OpenAI-compatible API.
-export const geminiModel = openrouter("google/gemini-2.5-flash");
+export const geminiModel = google("gemini-flash-lite-latest");
