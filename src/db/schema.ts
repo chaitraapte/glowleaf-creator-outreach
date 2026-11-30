@@ -1,0 +1,93 @@
+import {
+  pgTable,
+  text,
+  integer,
+  timestamp,
+  boolean,
+  pgEnum,
+  serial,
+  unique,
+} from "drizzle-orm/pg-core";
+
+export const inviteStatusEnum = pgEnum("invite_status", [
+  "AWAITING_REPLY",
+  "AWAITING_CLARIFICATION",
+  "CONFIRMED",
+  "DECLINED",
+  "NO_RESPONSE",
+  "ESCALATED",
+]);
+
+export const emailRoleEnum = pgEnum("email_role", [
+  "system_to_creator",
+  "creator_to_system",
+  "system_to_manager",
+]);
+
+export const campaigns = pgTable("campaigns", {
+  id: text("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  fileName: text("file_name"),
+  status: text("status").notNull().default("processing"),
+});
+
+export const creators = pgTable(
+  "creators",
+  {
+    rowId: serial("row_id").primaryKey(),
+    campaignId: text("campaign_id")
+      .notNull()
+      .references(() => campaigns.id),
+    creatorId: text("creator_id").notNull(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    niche: text("niche"),
+    standardFee: integer("standard_fee").notNull(),
+    maxFee: integer("max_fee").notNull(),
+  },
+  (table) => [unique().on(table.campaignId, table.creatorId)]
+);
+
+export const invites = pgTable(
+  "invites",
+  {
+  rowId: serial("row_id").primaryKey(),
+  campaignId: text("campaign_id")
+    .notNull()
+    .references(() => campaigns.id),
+  inviteId: text("invite_id").notNull(),
+  creatorId: text("creator_id").notNull(),
+  campaignName: text("campaign_name"),
+  deliverables: text("deliverables"),
+  postDeadline: text("post_deadline"),
+  managerEmail: text("manager_email").notNull(),
+
+  status: inviteStatusEnum("status").notNull().default("AWAITING_REPLY"),
+  confirmedFee: integer("confirmed_fee"),
+
+  counterSent: boolean("counter_sent").notNull().default(false),
+  clarificationAsked: boolean("clarification_asked").notNull().default(false),
+  reminderSent: boolean("reminder_sent").notNull().default(false),
+  optedOut: boolean("opted_out").notNull().default(false),
+
+  lastSystemActionAt: timestamp("last_system_action_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (table) => [unique().on(table.campaignId, table.inviteId)]
+);
+
+export const emails = pgTable("emails", {
+  id: serial("id").primaryKey(),
+  campaignId: text("campaign_id")
+    .notNull()
+    .references(() => campaigns.id),
+  inviteId: text("invite_id"),
+  role: emailRoleEnum("role").notNull(),
+  toAddress: text("to_address").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
