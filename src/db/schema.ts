@@ -90,4 +90,14 @@ export const emails = pgTable("emails", {
   subject: text("subject").notNull(),
   body: text("body").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+
+  // Real-email delivery tracking (Resend). Every email is always recorded
+  // here regardless of whether real sending is configured - these columns
+  // just additionally track whether a real send was attempted/succeeded,
+  // so sending real email is strictly additive and never required for the
+  // core simulated-email pipeline to work.
+  realSendAttempted: boolean("real_send_attempted").notNull().default(false),
+  realSendOk: boolean("real_send_ok"),
+  realSendError: text("real_send_error"),
+  realSendMessageId: text("real_send_message_id"),
 });

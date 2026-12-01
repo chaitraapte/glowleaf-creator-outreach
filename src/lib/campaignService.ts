@@ -14,9 +14,64 @@ import {
 } from "./negotiation";
 import { classifyReply } from "./classifyReply";
 import * as copy from "./emailCopy";
+import { sendRealEmail, replyToAddressFor } from "./email";
+import { stripControlChars } from "./sanitize";
 
 const REMINDER_AFTER_MS = Number(process.env.REMINDER_AFTER_MS ?? 2 * 60 * 1000);
 const NO_RESPONSE_AFTER_MS = Number(process.env.NO_RESPONSE_AFTER_MS ?? 5 * 60 * 1000);
+
+/**
+ * Always records the email in the simulated/persisted layer first, then
+ * best-effort attempts a real send via Resend if configured. A real-send
+ * failure (provider down, invalid key, etc.) is caught and logged here and
+ * never propagates - the simulated record always exists regardless, and the
+ * negotiation pipeline must never break because of an email provider issue.
+ */
+async function recordAndSendEmail(params: {
+  campaignId: string;
+  inviteId: string | null;
+  role: "system_to_creator" | "system_to_manager";
+  toAddress: string;
+  subject: string;
+  body: string;
+  replyTo?: string;
+}): Promise<number> {
+  const [row] = await db
+    .insert(emails)
+    .values({
+      campaignId: params.campaignId,
+      inviteId: params.inviteId,
+      role: params.role,
+      toAddress: params.toAddress,
+      subject: params.subject,
+      body: params.body,
+    })
+    .returning({ id: emails.id });
+
+  try {
+    const result = await sendRealEmail({
+      to: params.toAddress,
+      subject: params.subject,
+      text: params.body,
+      replyTo: params.replyTo,
+    });
+    if (result.attempted) {
+      await db
+        .update(emails)
+        .set({
+          realSendAttempted: true,
+          realSendOk: result.ok,
+          realSendError: result.error,
+          realSendMessageId: result.messageId,
+        })
+        .where(eq(emails.id, row.id));
+    }
+  } catch (err) {
+    console.error("real email send failed", err);
+  }
+
+  return row.id;
+}
 
 export type CreateCampaignResult =
   | { ok: true; campaignId: string }
@@ -32,6 +87,11 @@ export async function createCampaignFromFile(
   }
 
   const campaignId = `run_${nanoid(10)}`;
+
+  // Real email sends happen after the transaction commits (a sent email
+  // can't be rolled back, so it must never be tied to transaction atomicity).
+  // Collect what needs sending while the rows are written atomically inside it.
+  const toSend: { inviteId: string; toAddress: string; subject: string; body: string }[] = [];
 
   await db.transaction(async (tx) => {
     await tx.insert(campaigns).values({ id: campaignId, fileName, status: "processing" });
@@ -79,8 +139,33 @@ export async function createCampaignFromFile(
         subject,
         body,
       });
+      toSend.push({ inviteId: inv.inviteId, toAddress: creator.email, subject, body });
     }
   });
+
+  for (const item of toSend) {
+    try {
+      const result = await sendRealEmail({
+        to: item.toAddress,
+        subject: item.subject,
+        text: item.body,
+        replyTo: replyToAddressFor(campaignId, item.inviteId) ?? undefined,
+      });
+      if (result.attempted) {
+        await db
+          .update(emails)
+          .set({
+            realSendAttempted: true,
+            realSendOk: result.ok,
+            realSendError: result.error,
+            realSendMessageId: result.messageId,
+          })
+          .where(and(eq(emails.campaignId, campaignId), eq(emails.inviteId, item.inviteId)));
+      }
+    } catch (err) {
+      console.error("real email send failed for initial offer", err);
+    }
+  }
 
   return { ok: true, campaignId };
 }
@@ -136,64 +221,71 @@ async function persistAction(
   ctx: ReturnType<typeof inviteCtx>,
   action: EngineAction
 ) {
+  const replyTo = replyToAddressFor(campaignId, inviteId) ?? undefined;
+
   switch (action.kind) {
     case "send_confirmation": {
       const { subject, body } = copy.confirmationEmail(ctx, action.fee);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_creator",
         toAddress: creator.email,
         subject,
         body,
+        replyTo,
       });
       break;
     }
     case "send_counter": {
       const { subject, body } = copy.counterOfferEmail(ctx, action.fee);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_creator",
         toAddress: creator.email,
         subject,
         body,
+        replyTo,
       });
       break;
     }
     case "send_decline": {
       const { subject, body } = copy.declineEmail(ctx);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_creator",
         toAddress: creator.email,
         subject,
         body,
+        replyTo,
       });
       break;
     }
     case "send_clarification": {
       const { subject, body } = copy.clarificationEmail(ctx);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_creator",
         toAddress: creator.email,
         subject,
         body,
+        replyTo,
       });
       break;
     }
     case "send_reminder": {
       const { subject, body } = copy.reminderEmail(ctx);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_creator",
         toAddress: creator.email,
         subject,
         body,
+        replyTo,
       });
       break;
     }
@@ -204,7 +296,7 @@ async function persistAction(
         .where(and(eq(invites.campaignId, campaignId), eq(invites.inviteId, inviteId)))
         .limit(1);
       const { subject, body } = copy.escalationEmail(ctx, action.detail);
-      await db.insert(emails).values({
+      await recordAndSendEmail({
         campaignId,
         inviteId,
         role: "system_to_manager",
@@ -226,8 +318,17 @@ export type ReplyResult =
 export async function replyToInvite(
   campaignId: string,
   inviteId: string,
-  replyText: string
+  rawReplyText: string
 ): Promise<ReplyResult> {
+  // Sanitized here (not just at the HTTP layer) so every entry point into
+  // this function - the reply API route, the inbound real-email webhook,
+  // tests - gets the same protection against null bytes/control characters
+  // that would otherwise crash the DB insert below.
+  const replyText = stripControlChars(rawReplyText).trim();
+  if (replyText.length === 0) {
+    return { ok: false, error: "Reply text was empty after sanitization." };
+  }
+
   const loaded = await loadInviteWithCreator(campaignId, inviteId);
   if (!loaded) return { ok: false, error: `No such invite: ${inviteId} in campaign ${campaignId}` };
   const { invite, creator } = loaded;
@@ -386,7 +487,7 @@ async function maybeFinalizeCampaign(campaignId: string) {
       status: i.status,
       fee: i.confirmedFee,
     }));
-    await db.insert(emails).values({
+    await recordAndSendEmail({
       campaignId,
       inviteId: null,
       role: "system_to_manager",

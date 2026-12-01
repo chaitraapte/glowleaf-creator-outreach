@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { stripControlChars } from "./sanitize";
 
 export type RawCreatorRow = {
   creator_id?: unknown;
@@ -44,13 +45,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function str(v: unknown): string {
   if (v === undefined || v === null) return "";
-  // Postgres text columns reject null bytes; strip them (and other
-  // non-printable control characters) so a corrupted/malicious cell can't
-  // crash the insert.
-  // eslint-disable-next-line no-control-regex
-  return String(v)
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
-    .trim();
+  return stripControlChars(String(v)).trim();
 }
 
 function num(v: unknown): number | null {

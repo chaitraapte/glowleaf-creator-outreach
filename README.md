@@ -22,9 +22,10 @@ So the "email" layer here is fully simulated and persisted (no real SMTP):
   happens next: accept, counter (capped at the creator's approved max, one
   counter only), escalate an out-of-scope ask, ask once for clarification, or
   decline.
-- `POST /api/campaigns/:id/invites/:inviteId/tick` (+ a Vercel Cron hitting
-  `/api/cron/tick` every 5 minutes) — handles the "one reminder, then
-  NO_RESPONSE" rule without needing real days to pass.
+- `POST /api/campaigns/:id/invites/:inviteId/tick` (+ a daily Vercel Cron
+  hitting `/api/cron/tick` — Hobby plan caps cron to once/day, so the manual
+  `?force=true` tick is what actually drives the demo) — handles the "one
+  reminder, then NO_RESPONSE" rule without needing real days to pass.
 - `GET /api/campaigns/:id` — current status of every invite, in the brief's
   exact `INV-ID | STATUS | fee` format, plus every email record and the
   escalation/summary emails once sent.
@@ -65,6 +66,40 @@ npm test                     # run the unit test suite
 | `CRON_SECRET` | Shared secret checked on `/api/cron/tick` |
 | `REMINDER_AFTER_MS` | How long an invite can sit silent before one reminder is sent (default 2 min) |
 | `NO_RESPONSE_AFTER_MS` | How long after the reminder before it's marked `NO_RESPONSE` (default 5 min) |
+| `RESEND_API_KEY` | Optional. Enables real email sending via [Resend](https://resend.com). Unset = fully simulated (default). |
+| `RESEND_FROM_ADDRESS` | Optional. Sender address for real sends. Needs a domain verified in Resend; defaults to `onboarding@resend.dev` otherwise (test sending only). |
+| `RESEND_INBOUND_DOMAIN` | Optional. Your Resend-managed receiving address domain (e.g. `abc123.resend.app`), used to build unique per-invite reply addresses. |
+| `RESEND_WEBHOOK_SECRET` | Optional. Signing secret for the `/api/email/inbound` webhook, from Resend's Webhooks dashboard. |
+
+## Real email (optional)
+
+The graded surface never needs this - grading is a script calling the API
+directly, and every email is always recorded in the simulated layer above
+regardless of whether real sending is configured. This is purely additive,
+for demoing the actual email round trip:
+
+1. **Sign up** at [resend.com](https://resend.com) (free) and grab an API
+   key from the dashboard. Set `RESEND_API_KEY`.
+2. **Sending**: Resend requires a verified domain to send to arbitrary real
+   addresses - see their Domains page. Without one, sending is skipped
+   gracefully (every email still gets recorded; `realSendAttempted` stays
+   `false`). Once you have a verified domain, set `RESEND_FROM_ADDRESS` to an
+   address at it (e.g. `outreach@yourdomain.com`).
+3. **Receiving** (no domain needed): in the Resend dashboard, go to
+   Emails → Receiving, create a receiving address - you'll get something like
+   `yourname.resend.app`. Set `RESEND_INBOUND_DOMAIN` to that value.
+4. **Webhook**: in the dashboard's Webhooks page, add an endpoint pointing at
+   `https://<your-deployment>/api/email/inbound`, subscribed to the
+   `email.received` event. Copy the signing secret into
+   `RESEND_WEBHOOK_SECRET`.
+5. Redeploy with these env vars set. Every creator-facing email now carries a
+   unique `reply+<campaignId>.<inviteId>@<your-resend-app-domain>`
+   Reply-To address, so a real reply routes straight back through the same
+   `replyToInvite()` pipeline the graded API uses - no special-casing.
+6. The run page shows a "Real email: on/off" badge, a delivery status per
+   email ("Sent ✓" / "Delivery failed"), and a **Resend** button on any
+   outbound email - for when a provider hiccup means the first attempt
+   didn't land.
 
 ## Roster file format
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { replyToInvite } from "@/lib/campaignService";
+import { stripControlChars } from "@/lib/sanitize";
 
 export const runtime = "nodejs";
 
@@ -21,11 +22,7 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "'text' must be a non-empty string." }, { status: 400 });
   }
 
-  // Postgres text columns reject null bytes outright; strip them (and other
-  // non-printable control characters) so malformed input degrades gracefully
-  // instead of crashing the insert.
-  // eslint-disable-next-line no-control-regex
-  const text = rawText.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  const text = stripControlChars(rawText);
   if (text.trim().length === 0) {
     return NextResponse.json({ ok: false, error: "'text' must be a non-empty string." }, { status: 400 });
   }

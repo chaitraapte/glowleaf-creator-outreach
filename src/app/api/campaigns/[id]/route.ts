@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCampaignSummary } from "@/lib/campaignService";
+import { realEmailEnabled } from "@/lib/email";
 
 export const runtime = "nodejs";
 
@@ -14,7 +15,7 @@ export async function GET(
     if (!summary) {
       return NextResponse.json({ ok: false, error: "Campaign not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, ...summary });
+    return NextResponse.json({ ok: true, realEmailEnabled: realEmailEnabled(), ...summary });
   } catch (err) {
     console.error("getCampaignSummary failed", err);
     return NextResponse.json({ ok: false, error: "Unexpected server error" }, { status: 500 });

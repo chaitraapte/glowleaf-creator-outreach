@@ -10,6 +10,9 @@ type EmailRow = {
   subject: string;
   body: string;
   createdAt: string;
+  realSendAttempted: boolean;
+  realSendOk: boolean | null;
+  realSendError: string | null;
 };
 
 type InviteRow = {
@@ -26,6 +29,7 @@ type InviteRow = {
 
 type Summary = {
   ok: true;
+  realEmailEnabled: boolean;
   campaign: { id: string; status: string; fileName: string | null };
   invites: InviteRow[];
   emails: EmailRow[];
@@ -73,6 +77,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const [error, setError] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
+  const [resendingEmailId, setResendingEmailId] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/campaigns/${id}`, { cache: "no-store" });
@@ -116,6 +121,13 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     setBusyInvite(null);
   }
 
+  async function resendEmail(emailId: number) {
+    setResendingEmailId(emailId);
+    await fetch(`/api/campaigns/${id}/emails/${emailId}/resend`, { method: "POST" });
+    await refresh();
+    setResendingEmailId(null);
+  }
+
   if (error) {
     return (
       <main className="min-h-screen flex items-center justify-center px-6">
@@ -153,6 +165,13 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
         </div>
         <span className="text-xs font-medium tracking-wide text-brand-dark uppercase">
           Glowleaf Skincare
+        </span>
+        <span
+          className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+            data.realEmailEnabled ? "bg-brand-tint text-brand-dark" : "bg-neutral-200 text-neutral-600"
+          }`}
+        >
+          {data.realEmailEnabled ? "Real email: on" : "Real email: simulated only"}
         </span>
       </div>
 
@@ -224,7 +243,33 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                   <div className="mt-2 flex flex-col gap-2">
                     {thread.map((e) => (
                       <div key={e.id} className="text-xs border border-border rounded-lg p-2 bg-background">
-                        <div className="font-medium">{e.subject}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="font-medium">{e.subject}</div>
+                          {e.role !== "creator_to_system" && data.realEmailEnabled && (
+                            <>
+                              {e.realSendOk === true && (
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-brand-tint text-brand-dark">
+                                  Sent ✓
+                                </span>
+                              )}
+                              {e.realSendAttempted && e.realSendOk === false && (
+                                <span
+                                  className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-red-100 text-red-700"
+                                  title={e.realSendError ?? undefined}
+                                >
+                                  Delivery failed
+                                </span>
+                              )}
+                              <button
+                                disabled={resendingEmailId === e.id}
+                                onClick={() => resendEmail(e.id)}
+                                className="text-[10px] font-medium px-1.5 py-0.5 rounded-full border border-border hover:bg-brand-tint transition-colors disabled:opacity-50"
+                              >
+                                {resendingEmailId === e.id ? "Resending..." : "Resend"}
+                              </button>
+                            </>
+                          )}
+                        </div>
                         <div className="text-neutral-500">
                           {e.role} → {e.toAddress}
                         </div>
