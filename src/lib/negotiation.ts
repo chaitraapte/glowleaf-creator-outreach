@@ -107,6 +107,24 @@ export function applyReply(
     }
 
     case "counter": {
+      // A non-positive "counter" isn't a real monetary offer (e.g. "I'll do
+      // it for free" or a joking/garbled negative number) - treat it the
+      // same as an unclear reply rather than auto-confirming a nonsensical
+      // zero/negative-fee deal. Still gives the benefit of the doubt once.
+      if (reply.amount <= 0) {
+        if (!state.clarificationAsked) {
+          return {
+            state: {
+              ...state,
+              status: "AWAITING_CLARIFICATION",
+              clarificationAsked: true,
+              reminderSent: false,
+            },
+            action: { kind: "send_clarification" },
+          };
+        }
+        return { state: { ...state, status: "DECLINED" }, action: { kind: "send_decline" } };
+      }
       if (reply.amount <= fees.maxFee) {
         return {
           state: { ...state, status: "CONFIRMED", confirmedFee: reply.amount },

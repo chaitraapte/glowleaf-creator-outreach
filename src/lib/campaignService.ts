@@ -374,7 +374,16 @@ export async function replyToInvite(
 
   const { state: nextState, action } = applyReply(state, fees, classification);
 
-  await db
+  // Optimistic concurrency guard: the WHERE clause only matches if the row's
+  // status is still exactly what we read at the top of this function. Two
+  // replies arriving for the same invite at nearly the same time (e.g. a
+  // retried webhook delivery, or a double-submitted form) would otherwise
+  // both pass the "not already resolved" check above, both compute a
+  // transition, and both write + email - potentially sending a creator a
+  // confirmation and a decline for the same deal. Whichever request's write
+  // lands first wins; the loser's update affects zero rows, and it stops
+  // here without sending any email or touching campaign finalization.
+  const updated = await db
     .update(invites)
     .set({
       status: nextState.status,
@@ -388,7 +397,21 @@ export async function replyToInvite(
         ? new Date()
         : null,
     })
-    .where(and(eq(invites.campaignId, campaignId), eq(invites.inviteId, inviteId)));
+    .where(
+      and(
+        eq(invites.campaignId, campaignId),
+        eq(invites.inviteId, inviteId),
+        eq(invites.status, state.status)
+      )
+    )
+    .returning({ rowId: invites.rowId });
+
+  if (updated.length === 0) {
+    return {
+      ok: false,
+      error: `Invite ${inviteId} was updated by another request at the same time; this reply was not applied.`,
+    };
+  }
 
   await persistAction(invite.campaignId, inviteId, creator, ctx, action);
   await maybeFinalizeCampaign(invite.campaignId);
@@ -419,7 +442,11 @@ export async function tickInvite(
   const ctx = inviteCtx(invite, creator);
   const { state: nextState, action } = applyTick(state);
 
-  await db
+  // Same optimistic concurrency guard as replyToInvite - protects against a
+  // concurrent tick (e.g. manual + cron firing together) double-sending a
+  // reminder, and against a tick racing a genuine reply arriving at the same
+  // moment (whichever write lands first wins; the other is a no-op here).
+  const updated = await db
     .update(invites)
     .set({
       status: nextState.status,
@@ -427,7 +454,18 @@ export async function tickInvite(
       lastSystemActionAt: new Date(),
       resolvedAt: nextState.status === "NO_RESPONSE" ? new Date() : null,
     })
-    .where(and(eq(invites.campaignId, campaignId), eq(invites.inviteId, inviteId)));
+    .where(
+      and(
+        eq(invites.campaignId, campaignId),
+        eq(invites.inviteId, inviteId),
+        eq(invites.status, state.status)
+      )
+    )
+    .returning({ rowId: invites.rowId });
+
+  if (updated.length === 0) {
+    return { ok: true, status: state.status };
+  }
 
   await persistAction(invite.campaignId, inviteId, creator, ctx, action);
   await maybeFinalizeCampaign(invite.campaignId);

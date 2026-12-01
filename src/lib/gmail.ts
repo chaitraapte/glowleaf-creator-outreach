@@ -194,21 +194,63 @@ function decodeBase64url(data: string): string {
   return Buffer.from(normalized, "base64").toString("utf-8");
 }
 
-function extractPlainTextBody(payload: {
+export function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export type MessagePart = {
   mimeType?: string;
   body?: { data?: string };
-  parts?: Array<{ mimeType?: string; body?: { data?: string }; parts?: unknown[] }>;
-}): string {
-  if (payload.mimeType === "text/plain" && payload.body?.data) {
-    return decodeBase64url(payload.body.data);
-  }
-  if (payload.parts) {
-    for (const part of payload.parts) {
-      const text = extractPlainTextBody(part as typeof payload);
-      if (text) return text;
+  parts?: MessagePart[];
+};
+
+/**
+ * Walks the whole MIME tree once, collecting the first plain-text part and
+ * the first HTML part found anywhere (not just at the top level or the
+ * first sibling) - a reply client can put either part first inside a
+ * multipart/alternative, and an HTML-only client sends no plain-text part
+ * at all. Plain text is always preferred when both exist; HTML is only
+ * used, tags stripped, when it's the only option, rather than ever
+ * returning raw markup as if it were the reply body.
+ */
+function findBodyParts(payload: MessagePart): { plain: string | null; html: string | null } {
+  let plain: string | null = null;
+  let html: string | null = null;
+
+  function visit(node: MessagePart) {
+    if (plain && html) return;
+    if (node.mimeType === "text/plain" && node.body?.data && !plain) {
+      plain = decodeBase64url(node.body.data);
+    } else if (node.mimeType === "text/html" && node.body?.data && !html) {
+      html = decodeBase64url(node.body.data);
     }
+    for (const part of node.parts ?? []) visit(part);
   }
-  if (payload.body?.data) return decodeBase64url(payload.body.data);
+  visit(payload);
+
+  if (!plain && !html && payload.body?.data) {
+    // No MIME structure at all (simple non-multipart message) - last resort.
+    plain = decodeBase64url(payload.body.data);
+  }
+  return { plain, html };
+}
+
+export function extractPlainTextBody(payload: MessagePart): string {
+  const { plain, html } = findBodyParts(payload);
+  if (plain) return plain;
+  if (html) return stripHtmlToText(html);
   return "";
 }
 

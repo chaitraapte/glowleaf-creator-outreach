@@ -82,6 +82,37 @@ describe("counter requests above max", () => {
   });
 });
 
+describe("non-positive counter amounts (not a real monetary offer)", () => {
+  it("treats a zero-amount counter as unclear, not an auto-confirmed free deal", () => {
+    const { state, action } = applyReply(initialState(), fees, { type: "counter", amount: 0 });
+    expect(state.status).toBe("AWAITING_CLARIFICATION");
+    expect(state.confirmedFee).toBeNull();
+    expect(action).toEqual({ kind: "send_clarification" });
+  });
+
+  it("treats a negative-amount counter as unclear too", () => {
+    const { state } = applyReply(initialState(), fees, { type: "counter", amount: -5000 });
+    expect(state.status).toBe("AWAITING_CLARIFICATION");
+    expect(state.confirmedFee).toBeNull();
+  });
+
+  it("declines after a second non-positive counter, same as any other unclear-twice", () => {
+    let s = initialState();
+    s = applyReply(s, fees, { type: "counter", amount: 0 }).state;
+    const { state, action } = applyReply(s, fees, { type: "counter", amount: 0 });
+    expect(state.status).toBe("DECLINED");
+    expect(action).toEqual({ kind: "send_decline" });
+  });
+
+  it("still confirms normally once a real positive amount follows a zero-amount false start", () => {
+    let s = initialState();
+    s = applyReply(s, fees, { type: "counter", amount: 0 }).state; // clarification asked
+    const { state } = applyReply(s, fees, { type: "counter", amount: 12000 });
+    expect(state.status).toBe("CONFIRMED");
+    expect(state.confirmedFee).toBe(12000);
+  });
+});
+
 describe("out-of-scope asks (exclusivity / content reuse)", () => {
   it("escalates without deciding, regardless of negotiation stage", () => {
     const { state, action } = applyReply(initialState(), fees, {
