@@ -100,4 +100,16 @@ export const emails = pgTable("emails", {
   realSendOk: boolean("real_send_ok"),
   realSendError: text("real_send_error"),
   realSendMessageId: text("real_send_message_id"),
+
+  // RFC 822 Message-ID we set on an outbound Gmail send. Gmail's API silently
+  // drops/replaces a client-supplied Message-ID header on send, so this is
+  // NOT reliable for correlating replies (kept only for reference/debugging)
+  // - gmailThreadId below is the real correlation key.
+  rfc822MessageId: text("rfc822_message_id"),
+
+  // Gmail's own thread identifier for an outbound send, returned directly by
+  // the API (not a header, so Gmail can't silently drop it the way it does
+  // Message-ID). An inbound reply's threadId is compared against this to
+  // resolve which campaign/invite it belongs to.
+  gmailThreadId: text("gmail_thread_id"),
 });

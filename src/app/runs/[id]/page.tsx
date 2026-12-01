@@ -30,6 +30,7 @@ type InviteRow = {
 type Summary = {
   ok: true;
   realEmailEnabled: boolean;
+  gmailEnabled: boolean;
   campaign: { id: string; status: string; fileName: string | null };
   invites: InviteRow[];
   emails: EmailRow[];
@@ -78,6 +79,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyInvite, setBusyInvite] = useState<string | null>(null);
   const [resendingEmailId, setResendingEmailId] = useState<number | null>(null);
+  const [pollingGmail, setPollingGmail] = useState(false);
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/api/campaigns/${id}`, { cache: "no-store" });
@@ -128,6 +130,13 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     setResendingEmailId(null);
   }
 
+  async function pollGmail() {
+    setPollingGmail(true);
+    await fetch(`/api/email/poll-gmail`, { method: "POST" });
+    await refresh();
+    setPollingGmail(false);
+  }
+
   if (error) {
     return (
       <main className="min-h-screen flex items-center justify-center px-6">
@@ -160,14 +169,12 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   return (
     <main className="min-h-screen max-w-4xl mx-auto px-6 py-10 font-sans">
       <div className="flex items-center gap-2 mb-6">
-        <div className="h-7 w-7 rounded-full bg-brand flex items-center justify-center text-white text-xs font-semibold">
-          G
+        <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 shadow-sm">
+          <span className="h-1.5 w-1.5 rounded-full bg-brand" />
+          <span className="text-xs font-medium tracking-wide text-neutral-600">Glowleaf Skincare</span>
         </div>
-        <span className="text-xs font-medium tracking-wide text-brand-dark uppercase">
-          Glowleaf Skincare
-        </span>
         <span
-          className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+          className={`text-xs font-medium px-2.5 py-1 rounded-full ${
             data.realEmailEnabled ? "bg-brand-tint text-brand-dark" : "bg-neutral-200 text-neutral-600"
           }`}
         >
@@ -177,17 +184,28 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-xl font-semibold">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-900">
             {data.campaign.fileName ?? data.campaign.id}
           </h1>
           <p className="text-sm text-neutral-500 font-mono mt-0.5">{data.campaign.id}</p>
         </div>
-        <button
-          onClick={refresh}
-          className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors"
-        >
-          Refresh
-        </button>
+        <div className="flex gap-2">
+          {data.gmailEnabled && (
+            <button
+              onClick={pollGmail}
+              disabled={pollingGmail}
+              className="text-sm border border-border rounded-full px-4 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
+            >
+              {pollingGmail ? "Checking..." : "Check Gmail for replies"}
+            </button>
+          )}
+          <button
+            onClick={refresh}
+            className="text-sm border border-border rounded-full px-4 py-1.5 hover:bg-brand-tint transition-colors"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
 
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
@@ -294,21 +312,21 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => sendReply(inv.inviteId)}
-                        className="text-sm bg-brand hover:bg-brand-dark transition-colors text-white rounded-lg px-3 py-1.5 disabled:opacity-50"
+                        className="text-sm bg-neutral-900 hover:bg-neutral-800 transition-colors text-white rounded-full px-4 py-1.5 disabled:opacity-50"
                       >
                         Send reply
                       </button>
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => doSimulate(inv.inviteId)}
-                        className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
+                        className="text-sm border border-border rounded-full px-4 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
                       >
                         Simulate creator (AI)
                       </button>
                       <button
                         disabled={busyInvite === inv.inviteId}
                         onClick={() => doTick(inv.inviteId)}
-                        className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
+                        className="text-sm border border-border rounded-full px-4 py-1.5 hover:bg-brand-tint transition-colors disabled:opacity-50"
                       >
                         No reply / advance time
                       </button>

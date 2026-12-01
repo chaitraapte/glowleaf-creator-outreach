@@ -17,7 +17,7 @@ export async function POST(
 
   if (!realEmailEnabled()) {
     return NextResponse.json(
-      { ok: false, error: "Real email sending isn't configured (RESEND_API_KEY is not set)." },
+      { ok: false, error: "Real email sending isn't configured (no Gmail or Resend credentials set)." },
       { status: 409 }
     );
   }
@@ -52,6 +52,7 @@ export async function POST(
         row.role === "system_to_creator" && row.inviteId
           ? (replyToAddressFor(row.campaignId, row.inviteId) ?? undefined)
           : undefined,
+      gmailThreadId: row.gmailThreadId ?? undefined,
     });
 
     await db
@@ -61,6 +62,8 @@ export async function POST(
         realSendOk: result.ok,
         realSendError: result.error,
         realSendMessageId: result.messageId,
+        rfc822MessageId: result.rfc822MessageId,
+        gmailThreadId: result.threadId ?? row.gmailThreadId,
       })
       .where(eq(emails.id, idNum));
 

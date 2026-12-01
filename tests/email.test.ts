@@ -13,6 +13,10 @@ async function freshEmailModule() {
 describe("replyToAddressFor / parseReplyToAddress", () => {
   beforeEach(() => {
     process.env = { ...ORIGINAL_ENV };
+    delete process.env.GMAIL_CLIENT_ID;
+    delete process.env.GMAIL_CLIENT_SECRET;
+    delete process.env.GMAIL_REFRESH_TOKEN;
+    delete process.env.GMAIL_FROM_ADDRESS;
   });
   afterEach(() => {
     process.env = { ...ORIGINAL_ENV };
@@ -56,17 +60,32 @@ describe("realEmailEnabled", () => {
     process.env = { ...ORIGINAL_ENV };
   });
 
-  it("is false when RESEND_API_KEY is not set", async () => {
+  it("is false when no Gmail or Resend credentials are set", async () => {
     delete process.env.RESEND_API_KEY;
+    delete process.env.GMAIL_CLIENT_ID;
+    delete process.env.GMAIL_CLIENT_SECRET;
+    delete process.env.GMAIL_REFRESH_TOKEN;
+    delete process.env.GMAIL_FROM_ADDRESS;
     const { realEmailEnabled } = await freshEmailModule();
     expect(realEmailEnabled()).toBe(false);
   });
 
   it("sendRealEmail reports attempted:false (not an error) when not configured", async () => {
     delete process.env.RESEND_API_KEY;
+    delete process.env.GMAIL_CLIENT_ID;
+    delete process.env.GMAIL_CLIENT_SECRET;
+    delete process.env.GMAIL_REFRESH_TOKEN;
+    delete process.env.GMAIL_FROM_ADDRESS;
     const { sendRealEmail } = await freshEmailModule();
     const result = await sendRealEmail({ to: "x@example.com", subject: "s", text: "b" });
-    expect(result).toEqual({ attempted: false, ok: false, error: null, messageId: null });
+    expect(result).toEqual({
+      attempted: false,
+      ok: false,
+      error: null,
+      messageId: null,
+      rfc822MessageId: null,
+      threadId: null,
+    });
   });
 });
 

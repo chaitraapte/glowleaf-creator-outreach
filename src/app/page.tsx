@@ -63,25 +63,26 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center px-6 py-12">
+    <main className="min-h-screen flex items-center justify-center px-6 py-16">
       <div className="w-full max-w-xl">
-        <div className="flex items-center gap-2 mb-8">
-          <div className="h-8 w-8 rounded-full bg-brand flex items-center justify-center text-white text-sm font-semibold">
-            G
+        <div className="flex justify-center mb-8">
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-1.5 shadow-sm">
+            <span className="h-2 w-2 rounded-full bg-brand" />
+            <span className="text-xs font-medium tracking-wide text-neutral-600">
+              Glowleaf Skincare &middot; Creator Outreach
+            </span>
           </div>
-          <span className="text-sm font-medium tracking-wide text-brand-dark uppercase">
-            Glowleaf Skincare
-          </span>
         </div>
 
-        <div className="bg-surface border border-border rounded-2xl shadow-sm p-8">
-          <h1 className="text-2xl font-semibold mb-2">Creator Outreach Agent</h1>
-          <p className="text-sm text-neutral-500 mb-8 leading-relaxed">
-            Upload the roster + invitations workbook to start a campaign. Every creator is
-            offered their standard fee automatically, negotiated per the rules, and the manager
-            gets escalations plus a final summary once everything resolves.
-          </p>
+        <h1 className="text-center text-4xl sm:text-5xl font-bold tracking-tight leading-[1.05] mb-4 text-neutral-900">
+          Lock creator deals<br />before the window closes.
+        </h1>
+        <p className="text-center text-base text-neutral-500 mb-10 leading-relaxed max-w-md mx-auto">
+          Upload the roster, and every creator is offered, negotiated and resolved
+          automatically &mdash; confirmed, declined, or escalated to you. Nothing left to chase.
+        </p>
 
+        <div className="bg-surface border border-border rounded-2xl shadow-sm p-8">
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <label
               htmlFor="file"
@@ -134,10 +135,14 @@ export default function Home() {
             <button
               type="submit"
               disabled={busy}
-              className="bg-brand hover:bg-brand-dark transition-colors text-white rounded-lg px-4 py-2.5 font-medium disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+              className="bg-neutral-900 hover:bg-neutral-800 transition-colors text-white rounded-full px-5 py-3 font-medium disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
             >
-              {busy && (
+              {busy ? (
                 <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-6-6 6 6-6 6" />
+                </svg>
               )}
               {busy ? "Processing..." : "Upload & start campaign"}
             </button>

@@ -49,11 +49,16 @@ async function recordAndSendEmail(params: {
     .returning({ id: emails.id });
 
   try {
+    const gmailThreadId =
+      params.role === "system_to_creator" && params.inviteId
+        ? await getExistingGmailThreadId(params.campaignId, params.inviteId)
+        : undefined;
     const result = await sendRealEmail({
       to: params.toAddress,
       subject: params.subject,
       text: params.body,
       replyTo: params.replyTo,
+      gmailThreadId,
     });
     if (result.attempted) {
       await db
@@ -63,6 +68,8 @@ async function recordAndSendEmail(params: {
           realSendOk: result.ok,
           realSendError: result.error,
           realSendMessageId: result.messageId,
+          rfc822MessageId: result.rfc822MessageId,
+          gmailThreadId: result.threadId,
         })
         .where(eq(emails.id, row.id));
     }
@@ -159,6 +166,8 @@ export async function createCampaignFromFile(
             realSendOk: result.ok,
             realSendError: result.error,
             realSendMessageId: result.messageId,
+            rfc822MessageId: result.rfc822MessageId,
+            gmailThreadId: result.threadId,
           })
           .where(and(eq(emails.campaignId, campaignId), eq(emails.inviteId, item.inviteId)));
       }
@@ -460,6 +469,38 @@ export async function getCampaignSummary(campaignId: string) {
       fee: i.confirmedFee,
     })),
   };
+}
+
+/**
+ * Resolves which campaign/invite an outbound email belongs to, given Gmail's
+ * own threadId - used to correlate an inbound reply back to the right
+ * invite. (Gmail's API silently drops/replaces a client-supplied Message-ID
+ * header on send, so threadId - a field Gmail returns directly, not a
+ * header - is the reliable correlation key, not RFC 822 Message-ID.)
+ */
+export async function findInviteByGmailThreadId(
+  threadId: string
+): Promise<{ campaignId: string; inviteId: string } | null> {
+  const [row] = await db
+    .select({ campaignId: emails.campaignId, inviteId: emails.inviteId })
+    .from(emails)
+    .where(eq(emails.gmailThreadId, threadId))
+    .limit(1);
+  if (!row || !row.inviteId) return null;
+  return { campaignId: row.campaignId, inviteId: row.inviteId };
+}
+
+/** The Gmail thread an invite's conversation is already on, if any (so a follow-up send continues it instead of starting a new thread). */
+async function getExistingGmailThreadId(campaignId: string, inviteId: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ gmailThreadId: emails.gmailThreadId })
+    .from(emails)
+    .where(
+      and(eq(emails.campaignId, campaignId), eq(emails.inviteId, inviteId), eq(emails.role, "system_to_creator"))
+    )
+    .orderBy(emails.createdAt)
+    .limit(1);
+  return row?.gmailThreadId ?? undefined;
 }
 
 async function maybeFinalizeCampaign(campaignId: string) {
