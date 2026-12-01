@@ -76,30 +76,63 @@ npm test                     # run the unit test suite
 The graded surface never needs this - grading is a script calling the API
 directly, and every email is always recorded in the simulated layer above
 regardless of whether real sending is configured. This is purely additive,
-for demoing the actual email round trip:
+for demoing the actual email round trip. Two providers are supported; Gmail
+takes priority when both are configured.
 
-1. **Sign up** at [resend.com](https://resend.com) (free) and grab an API
-   key from the dashboard. Set `RESEND_API_KEY`.
-2. **Sending**: Resend requires a verified domain to send to arbitrary real
-   addresses - see their Domains page. Without one, sending is skipped
-   gracefully (every email still gets recorded; `realSendAttempted` stays
-   `false`). Once you have a verified domain, set `RESEND_FROM_ADDRESS` to an
-   address at it (e.g. `outreach@yourdomain.com`).
-3. **Receiving** (no domain needed): in the Resend dashboard, go to
-   Emails → Receiving, create a receiving address - you'll get something like
-   `yourname.resend.app`. Set `RESEND_INBOUND_DOMAIN` to that value.
-4. **Webhook**: in the dashboard's Webhooks page, add an endpoint pointing at
-   `https://<your-deployment>/api/email/inbound`, subscribed to the
-   `email.received` event. Copy the signing secret into
-   `RESEND_WEBHOOK_SECRET`.
-5. Redeploy with these env vars set. Every creator-facing email now carries a
-   unique `reply+<campaignId>.<inviteId>@<your-resend-app-domain>`
-   Reply-To address, so a real reply routes straight back through the same
-   `replyToInvite()` pipeline the graded API uses - no special-casing.
-6. The run page shows a "Real email: on/off" badge, a delivery status per
-   email ("Sent ✓" / "Delivery failed"), and a **Resend** button on any
-   outbound email - for when a provider hiccup means the first attempt
-   didn't land.
+### Gmail (recommended - sends to arbitrary real recipients, not just yourself)
+
+Sends as the account owner's own real mailbox, so there's no "verify a
+domain" restriction the way an ESP like Resend has - you're just sending
+normal email as yourself. Receiving has no routable custom domain to push a
+webhook to, so it's polled via a **"Check Gmail for replies"** button on the
+run page instead.
+
+1. Create a Google Cloud project, enable the **Gmail API**
+   (`gmail.googleapis.com`) in APIs & Services → Library.
+2. **OAuth consent screen**: APIs & Services → OAuth consent screen → External
+   → fill in app name + your own email for support/contact → add yourself as
+   a test user (the app stays in "Testing" mode - no Google review needed).
+3. **Credentials**: APIs & Services → Credentials → Create OAuth client ID →
+   Web application → add `https://developers.google.com/oauthplayground` as
+   an authorized redirect URI. Set `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET`
+   from what it gives you.
+4. **Refresh token**: visit
+   `https://accounts.google.com/o/oauth2/v2/auth?client_id=<your client id>&redirect_uri=https://developers.google.com/oauthplayground&response_type=code&scope=https://www.googleapis.com/auth/gmail.send%20https://www.googleapis.com/auth/gmail.modify&access_type=offline&prompt=consent`,
+   approve it, then exchange the resulting `code` for tokens:
+   ```bash
+   curl -s -X POST https://oauth2.googleapis.com/token \
+     -d "code=<the code>" \
+     -d "client_id=<your client id>" \
+     -d "client_secret=<your client secret>" \
+     -d "redirect_uri=https://developers.google.com/oauthplayground" \
+     -d "grant_type=authorization_code"
+   ```
+   Set `GMAIL_REFRESH_TOKEN` from the response, and `GMAIL_FROM_ADDRESS` to
+   the Gmail/Workspace address you authorized.
+5. Replies are correlated via Gmail's own `threadId` (not the RFC 822
+   Message-ID header, which Gmail's API silently drops/replaces on send), and
+   follow-up sends for an invite continue the same thread.
+
+### Resend (zero-setup receiving, but sending needs a verified domain)
+
+1. Sign up at [resend.com](https://resend.com) (free) and grab an API key.
+   Set `RESEND_API_KEY`.
+2. Sending to arbitrary real addresses needs a verified domain (see their
+   Domains page) - without one, sending is skipped gracefully. Set
+   `RESEND_FROM_ADDRESS` once you have a verified domain.
+3. Receiving needs no domain: Emails → Receiving → create a receiving
+   address (e.g. `yourname.resend.app`). Set `RESEND_INBOUND_DOMAIN`.
+4. Webhooks page → add an endpoint at `https://<your-deployment>/api/email/inbound`,
+   subscribed to `email.received`. Set `RESEND_WEBHOOK_SECRET` from the
+   signing secret it gives you.
+5. Every creator-facing email carries a unique
+   `reply+<campaignId>.<inviteId>@<your-resend-app-domain>` Reply-To address
+   for routing a real reply back unambiguously.
+
+Either way: the run page shows a "Real email: on/off" badge, a delivery
+status per email ("Sent ✓" / "Delivery failed"), and a **Resend** button on
+any outbound email - for when a provider hiccup means the first attempt
+didn't land.
 
 ## Roster file format
 
