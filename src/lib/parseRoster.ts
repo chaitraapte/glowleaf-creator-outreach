@@ -123,12 +123,16 @@ export function parseRosterWorkbook(buffer: ArrayBuffer | Buffer): ParseResult {
       errors.push(`Creators sheet, row ${rowNum} (${creatorId}): "${email}" is not a valid email.`);
       return;
     }
-    if (standardFee === null || standardFee < 0) {
-      errors.push(`Creators sheet, row ${rowNum} (${creatorId}): standard_fee is missing or invalid.`);
+    if (standardFee === null || standardFee < 0 || !Number.isInteger(standardFee)) {
+      errors.push(
+        `Creators sheet, row ${rowNum} (${creatorId}): standard_fee is missing, negative, or not a whole number.`
+      );
       return;
     }
-    if (maxFee === null || maxFee < 0) {
-      errors.push(`Creators sheet, row ${rowNum} (${creatorId}): max_fee is missing or invalid.`);
+    if (maxFee === null || maxFee < 0 || !Number.isInteger(maxFee)) {
+      errors.push(
+        `Creators sheet, row ${rowNum} (${creatorId}): max_fee is missing, negative, or not a whole number.`
+      );
       return;
     }
     if (maxFee < standardFee) {

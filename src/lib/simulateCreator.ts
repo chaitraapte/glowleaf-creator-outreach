@@ -5,7 +5,7 @@
 // purely so the demo video can show a full negotiation happening live.
 
 import { generateText } from "ai";
-import { geminiModel } from "./llm";
+import { geminiModel, acquireLlmSlot } from "./llm";
 
 export type CreatorDisposition =
   | "accept_standard"
@@ -71,8 +71,10 @@ export async function simulateCreatorReply(
     return { silent: true };
   }
 
+  await acquireLlmSlot();
   const { text } = await generateText({
     model: geminiModel,
+    maxRetries: 4,
     system: `You are role-playing as a micro-influencer/creator receiving a brand collaboration email. Write a short, casual email reply (2-4 sentences) in your own words, as a real person would. Do not mention that you are an AI or that this is a simulation.
 
 Your behavior for this reply: ${DISPOSITION_PROMPTS[ctx.disposition]}

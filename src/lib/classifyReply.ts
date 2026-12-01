@@ -1,7 +1,7 @@
 import { generateObject } from "ai";
 import { z } from "zod";
 import type { ReplyClassification } from "./negotiation";
-import { geminiModel } from "./llm";
+import { geminiModel, acquireLlmSlot } from "./llm";
 
 const classificationSchema = z.object({
   type: z.enum(["accept", "counter", "out_of_scope", "unclear", "stop_contact", "decline"]),
@@ -39,10 +39,16 @@ export async function classifyReply(
   replyText: string,
   ctx: ClassifyContext
 ): Promise<ReplyClassification> {
+  await acquireLlmSlot();
   const { object } = await generateObject({
     model: geminiModel,
     schema: classificationSchema,
     system: SYSTEM_PROMPT,
+    // Classification should be stable, not creative - sampling variance at the
+    // default temperature occasionally tips a clear counter-offer into
+    // "unclear". Near-zero temperature keeps this deterministic.
+    temperature: 0,
+    maxRetries: 4,
     prompt: `Campaign: ${ctx.campaign}
 Deliverables: ${ctx.deliverables}
 Fee most recently offered to the creator: ${ctx.offeredFee}

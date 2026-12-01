@@ -136,6 +136,30 @@ describe("other sanity checks", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("fails when standard_fee is a decimal (not a whole number)", () => {
+    const buf = buildWorkbook({
+      Creators: [{ ...baseCreators[0], standard_fee: 10000.5 }],
+      Invitations: baseInvites,
+    });
+    const result = parseRosterWorkbook(buf);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.some((e) => /whole number/i.test(e))).toBe(true);
+    }
+  });
+
+  it("fails when max_fee is a decimal (not a whole number)", () => {
+    const buf = buildWorkbook({
+      Creators: [{ ...baseCreators[0], max_fee: 14000.75 }],
+      Invitations: baseInvites,
+    });
+    const result = parseRosterWorkbook(buf);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.some((e) => /whole number/i.test(e))).toBe(true);
+    }
+  });
+
   it("fails on duplicate creator_id", () => {
     const buf = buildWorkbook({
       Creators: [baseCreators[0], baseCreators[0]],
